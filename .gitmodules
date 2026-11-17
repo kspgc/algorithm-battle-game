@@ -1,0 +1,3 @@
+[submodule "algorithm-battle-game-frontend"]
+	path = algorithm-battle-game-frontend
+	url = https://github.com/kspgc/algorithm-battle-game-frontend
