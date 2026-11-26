@@ -1,0 +1,93 @@
+services:
+  battle-platform-service:
+    build:
+      context: ./backend/battle-platform-service
+      target: development
+    container_name: algorithm-battle-game-python
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "${PYTHON_PORT:-8000}:8000"
+    volumes:
+      - ./backend/battle-platform-service:/app
+      - /app/.venv
+    networks:
+      - algorithm-battle-game-network
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    container_name: algorithm-battle-game-database
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    command: >
+      postgres
+      -c max_connections=300
+      -c shared_buffers=512MB
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    networks:
+      - algorithm-battle-game-network
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: algorithm-battle-game-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    networks:
+      - algorithm-battle-game-network
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  match-judge-service:
+    build:
+      context: ./backend/match-judge-service
+      target: development
+    container_name: algorithm-battle-game-go
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      REDIS_ADDR: redis:6379
+    volumes:
+      - ./backend/match-judge-service:/app
+    networks:
+      - algorithm-battle-game-network
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  algorithm-battle-game-network:
+    driver: bridge
