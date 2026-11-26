@@ -4,3 +4,6 @@
 [submodule "algorithm-battle-game-backend"]
 	path = algorithm-battle-game-backend
 	url = https://github.com/kspgc/algorithm-battle-game-backend
+[submodule "docs/private"]
+	path = docs/private
+	url = git@github.com:kspgc/algorithm-battle-game-docs-private.git
