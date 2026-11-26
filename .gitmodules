@@ -1,9 +1,9 @@
-[submodule "algorithm-battle-game-frontend"]
-	path = algorithm-battle-game-frontend
-	url = https://github.com/kspgc/algorithm-battle-game-frontend
-[submodule "algorithm-battle-game-backend"]
-	path = algorithm-battle-game-backend
-	url = https://github.com/kspgc/algorithm-battle-game-backend
+[submodule "frontend"]
+	path = frontend
+	url = git@github.com:kspgc/algorithm-battle-game-frontend.git
+[submodule "backend"]
+	path = backend
+	url = git@github.com:kspgc/algorithm-battle-game-backend.git
 [submodule "docs/private"]
 	path = docs/private
 	url = git@github.com:kspgc/algorithm-battle-game-docs-private.git
