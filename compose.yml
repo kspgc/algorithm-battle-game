@@ -67,22 +67,26 @@ services:
       retries: 5
 
   match-judge-service:
-    build:
-      context: ./backend/match-judge-service
-      target: development
-    container_name: algorithm-battle-game-go
-    restart: unless-stopped
-    env_file:
-      - .env
-    environment:
-      REDIS_ADDR: redis:6379
-    volumes:
-      - ./backend/match-judge-service:/app
-    networks:
-      - algorithm-battle-game-network
-    depends_on:
-      redis:
-        condition: service_healthy
+      build:
+        context: ./backend/match-judge-service
+        dockerfile: deployments/Dockerfile
+        target: development
+      container_name: algorithm-battle-game-go
+      restart: unless-stopped
+      env_file:
+        - .env
+      environment:
+        REDIS_ADDR: redis:6379
+        HOST_JUDGE_WORK_DIR: ${PWD}/judge-workspaces
+      volumes:
+        - ./backend/match-judge-service:/app
+        - /var/run/docker.sock:/var/run/docker.sock
+        - ./judge-workspaces:/judge-workspaces
+      networks:
+        - algorithm-battle-game-network
+      depends_on:
+        redis:
+          condition: service_healthy
 
 volumes:
   pgdata:
