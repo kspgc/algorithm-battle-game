@@ -100,8 +100,10 @@ services:
     ports:
       - "8081:5173"
     volumes:
-      - ./frontend/web-frontend:/app
-      - /app/node_modules
+      - ./frontend/web-frontend/src:/app/src
+      - ./frontend/web-frontend/public:/app/public
+      - ./frontend/web-frontend/index.html:/app/index.html
+      - ./frontend/web-frontend/vite.config.ts:/app/vite.config.ts
     depends_on:
       - battle-platform-service
     restart: unless-stopped
