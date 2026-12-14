@@ -90,6 +90,20 @@ services:
       depends_on:
         redis:
           condition: service_healthy
+  
+  frontend:
+    build:
+      context: ./frontend/web-frontend
+      dockerfile: Dockerfile
+    container_name: algorithm-battle-game-frontend
+    ports:
+      - "8081:80"
+    depends_on:
+      battle-platform-service:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - algorithm-battle-game-network
 
 volumes:
   pgdata:
