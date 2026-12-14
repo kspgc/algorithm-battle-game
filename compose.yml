@@ -95,9 +95,13 @@ services:
     build:
       context: ./frontend/web-frontend
       dockerfile: Dockerfile
+      target: development
     container_name: algorithm-battle-game-frontend
     ports:
-      - "8081:80"
+      - "8081:5173"
+    volumes:
+      - ./frontend/web-frontend:/app
+      - /app/node_modules
     depends_on:
       - battle-platform-service
     restart: unless-stopped
