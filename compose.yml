@@ -99,8 +99,7 @@ services:
     ports:
       - "8081:80"
     depends_on:
-      battle-platform-service:
-        condition: service_healthy
+      - battle-platform-service
     restart: unless-stopped
     networks:
       - algorithm-battle-game-network
