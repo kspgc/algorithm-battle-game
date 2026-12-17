@@ -12,7 +12,7 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
-      REDIS_URL: redis://redis:${REDIS_PORT:-6379}/0
+      REDIS_URL: redis://redis:6379/0
     ports:
       - "${PYTHON_PORT:-8000}:8000"
     volumes:
