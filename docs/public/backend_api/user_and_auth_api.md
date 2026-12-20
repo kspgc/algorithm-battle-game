@@ -3,7 +3,7 @@
 Base URL: `/api/v1/user`
 Service: `battle-platform-service`
 
-所有錯誤回應格式：`{"detail": "..."}`。
+所有錯誤回應格式：`{"detail": "..."}`。請求欄位／型別驗證失敗（FastAPI/Pydantic）會回 `422`，此時 `detail` 為錯誤陣列。
 
 ## 認證方式
 
@@ -53,7 +53,7 @@ Token 為 JWT，有效期 24 小時，payload 含 `sub`（使用者 ID）、`rol
 
 - Body: `{ "user_name": string, "password": string }`
 - 成功 `201`: `UserResponse`
-- 錯誤：`400` 參數不合法；`409` 使用者名稱已存在
+- 錯誤：`409` 使用者名稱已存在；`422` 參數不合法／缺欄位
 
 ### POST `/login`
 
@@ -84,7 +84,7 @@ Token 為 JWT，有效期 24 小時，payload 含 `sub`（使用者 ID）、`rol
 - 需登入
 - Body: `{ "new_username": string }`
 - 成功 `200`: `UserResponse`
-- 錯誤：`400` 格式不合法或與原名相同；`401` 未登入；`409` 名稱已被使用
+- 錯誤：`409` 名稱已被使用（包含與自己原名相同）；`422` 格式不合法；`401` 未登入
 
 ### PATCH `/me/password`
 
@@ -93,7 +93,7 @@ Token 為 JWT，有效期 24 小時，payload 含 `sub`（使用者 ID）、`rol
 - 需登入
 - Body: `{ "old_password": string, "new_password": string }`
 - 成功 `200`: `UserResponse`
-- 錯誤：`400` 舊密碼錯誤、新舊密碼相同或格式不合法；`401` 未登入
+- 錯誤：`400` 舊密碼錯誤或新舊密碼相同；`422` 新密碼格式不合法；`401` 未登入
 
 ### PATCH `/{target_user_id}/promote`
 
