@@ -90,6 +90,42 @@ services:
       depends_on:
         redis:
           condition: service_healthy
+        sandbox-python-image:
+          condition: service_completed_successfully
+        sandbox-javascript-image:
+          condition: service_completed_successfully
+        sandbox-cpp-image:
+          condition: service_completed_successfully
+
+  sandbox-python-image:
+    build:
+      context: ./backend/match-judge-service/deployments/sandbox
+      dockerfile: Dockerfile
+      target: python
+    image: abg-sandbox-python:latest
+    entrypoint: []
+    command: ["true"]
+    restart: "no"
+
+  sandbox-javascript-image:
+    build:
+      context: ./backend/match-judge-service/deployments/sandbox
+      dockerfile: Dockerfile
+      target: javascript
+    image: abg-sandbox-javascript:latest
+    entrypoint: []
+    command: ["true"]
+    restart: "no"
+
+  sandbox-cpp-image:
+    build:
+      context: ./backend/match-judge-service/deployments/sandbox
+      dockerfile: Dockerfile
+      target: cpp
+    image: abg-sandbox-cpp:latest
+    entrypoint: []
+    command: ["true"]
+    restart: "no"
   
   frontend:
     build:
