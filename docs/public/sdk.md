@@ -235,7 +235,7 @@ C++ 的 `Unit` 欄位為 public：`name`、`side`、`hp`、`position`、`isMine`
 不行，平台目前只提交單一入口檔（`main.py` / `main.js` / `main.cpp`），SDK 由裁判自動注入。請把 Bot 邏輯寫在入口檔內。
 
 **Q：可以依賴網路或安裝套件嗎？**
-不行，沙盒沒有網路，且只使用各語言標準函式庫。
+不行，沙盒沒有網路。Python 沙盒已預裝 `numpy`，可直接 `import numpy`；其餘僅使用各語言標準函式庫。
 
 **Q：`init` 選角可以每局不同嗎？**
 可以，`chooseUnits` / `choose_units` 每局都會被呼叫一次；但同一局內每個單位都是從 3 個角色開始。
