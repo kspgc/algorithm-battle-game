@@ -102,6 +102,8 @@ SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
 1. **`chooseUnits()` / `choose_units()`**：在收到 `init` 時回傳**恰好 3 個不重複**的角色代碼。
 2. **`onAction(state, unit)` / `on_action(state, unit)`**：每次裁判要求某個單位行動時，回傳一個 `Action`。
 
+裁判會以 `init b`（藍方）或 `init r`（紅方）開場，SDK 會自動記錄你的陣營，因此 `GameState` 的 `my_side` / `mySide` 永遠正確。
+
 注意事項：
 
 - **stdout 由 SDK 獨占**。請勿用 `print` / `console.log` / `std::cout` 輸出偵錯訊息；SDK 在回呼期間會把這些輸出轉向 stderr，但仍建議使用 `log()`（Python/JS/C++ 的 `Bot` 都有 `log`，C++ 為 `log(std::string)`）。
