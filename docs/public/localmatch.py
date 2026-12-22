@@ -706,6 +706,17 @@ class BotIOError(Exception):
     """Communication or timeout failure with a bot subprocess."""
 
 
+_BOT_BOOTSTRAP = (
+    "import os, runpy, sys; "
+    "sdk_dir, bot_path, bot_dir = sys.argv[1], sys.argv[2], sys.argv[3]; "
+    "sys.argv = [bot_path]; "
+    "excluded = {os.path.normcase(os.path.abspath(p)) for p in (sdk_dir, bot_dir)}; "
+    "rest = [p for p in sys.path if p != '' and os.path.normcase(os.path.abspath(p)) not in excluded]; "
+    "sys.path[:] = [sdk_dir, bot_dir, *rest]; "
+    "runpy.run_path(bot_path, run_name='__main__')"
+)
+
+
 class LocalPythonBotProcess:
     def __init__(self, bot_path: Path, sdk_dir: Path | None) -> None:
         env = os.environ.copy()
@@ -721,8 +732,21 @@ class LocalPythonBotProcess:
         if python_paths:
             env["PYTHONPATH"] = os.pathsep.join(python_paths)
 
+        if sdk_dir is not None:
+            cmd = [
+                sys.executable,
+                "-u",
+                "-c",
+                _BOT_BOOTSTRAP,
+                str(sdk_dir),
+                str(bot_path),
+                str(bot_path.parent),
+            ]
+        else:
+            cmd = [sys.executable, "-u", str(bot_path)]
+
         self._proc = subprocess.Popen(
-            [sys.executable, "-u", str(bot_path)],
+            cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -756,23 +780,38 @@ class LocalPythonBotProcess:
                     break
                 line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
                 self._stdout_queue.put(line)
+        except (OSError, ValueError):
+            pass
         finally:
             self._stdout_queue.put(None)
+            try:
+                stream.close()
+            except (OSError, ValueError, BufferError):
+                pass
 
     def _pump_stderr(self) -> None:
         stream = self._proc.stderr
         if stream is None:
             return
-        while True:
-            chunk = stream.read(4096)
-            if not chunk:
-                break
-            with self._stderr_lock:
-                remaining = MAX_STDERR_BYTES - self._stderr_bytes
-                if remaining > 0:
-                    clipped = chunk[:remaining]
-                    self._stderr_chunks.append(clipped)
-                    self._stderr_bytes += len(clipped)
+        read_chunk = getattr(stream, "read1", stream.read)
+        try:
+            while True:
+                chunk = read_chunk(4096)
+                if not chunk:
+                    break
+                with self._stderr_lock:
+                    remaining = MAX_STDERR_BYTES - self._stderr_bytes
+                    if remaining > 0:
+                        clipped = chunk[:remaining]
+                        self._stderr_chunks.append(clipped)
+                        self._stderr_bytes += len(clipped)
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                stream.close()
+            except (OSError, ValueError, BufferError):
+                pass
 
     def send_line(self, payload: str) -> None:
         stream = self._proc.stdin
@@ -816,29 +855,42 @@ class LocalPythonBotProcess:
         if self._proc.stdin is not None:
             try:
                 self._proc.stdin.close()
-            except OSError:
+            except (OSError, ValueError, BufferError):
                 pass
 
         if self._proc.poll() is None:
             try:
                 self._proc.wait(timeout=0.2)
             except subprocess.TimeoutExpired:
-                self._proc.terminate()
+                try:
+                    self._proc.terminate()
+                except OSError:
+                    pass
                 try:
                     self._proc.wait(timeout=0.5)
                 except subprocess.TimeoutExpired:
-                    self._proc.kill()
-                    self._proc.wait(timeout=0.5)
+                    try:
+                        self._proc.kill()
+                    except OSError:
+                        pass
+                    try:
+                        self._proc.wait(timeout=0.5)
+                    except subprocess.TimeoutExpired:
+                        pass
 
         self._stderr_thread.join(timeout=0.5)
         self._stdout_thread.join(timeout=0.2)
 
-        for stream in (self._proc.stdout, self._proc.stderr):
-            if stream is not None:
-                try:
-                    stream.close()
-                except OSError:
-                    pass
+        if not self._stdout_thread.is_alive() and self._proc.stdout is not None:
+            try:
+                self._proc.stdout.close()
+            except (OSError, ValueError, BufferError):
+                pass
+        if not self._stderr_thread.is_alive() and self._proc.stderr is not None:
+            try:
+                self._proc.stderr.close()
+            except (OSError, ValueError, BufferError):
+                pass
 
 
 class BotClient:
@@ -990,10 +1042,13 @@ def run_single_game(
     state = MatchState()
     replay = Replay()
 
-    blue_client = BotClient(LocalPythonBotProcess(blue_bot, sdk_dir))
-    red_client = BotClient(LocalPythonBotProcess(red_bot, sdk_dir))
+    blue_client: BotClient | None = None
+    red_client: BotClient | None = None
 
     try:
+        blue_client = BotClient(LocalPythonBotProcess(blue_bot, sdk_dir))
+        red_client = BotClient(LocalPythonBotProcess(red_bot, sdk_dir))
+
         try:
             blue_init_raw = blue_client.init_request(SIDE_BLUE, timeout)
             blue_units = parse_init_units(blue_init_raw)
@@ -1025,10 +1080,12 @@ def run_single_game(
         replay.reason = END_REASON_TURN_LIMIT
         return replay
     finally:
-        blue_client.close()
-        red_client.close()
-        replay.player_one_stderr = blue_client.stderr()
-        replay.player_two_stderr = red_client.stderr()
+        if blue_client is not None:
+            blue_client.close()
+            replay.player_one_stderr = blue_client.stderr()
+        if red_client is not None:
+            red_client.close()
+            replay.player_two_stderr = red_client.stderr()
 
 
 # =============================================================================
@@ -1110,6 +1167,11 @@ def find_sdk_dir(explicit_sdk_dir: Path | None) -> Path | None:
     candidates = [
         script_dir,
         script_dir.parent.parent / "backend" / "match-judge-service" / "sdk" / "python",
+        script_dir.parent.parent.parent
+        / "algorithm-battle-game-backend"
+        / "match-judge-service"
+        / "sdk"
+        / "python",
         script_dir.parent.parent / "frontend" / "web-frontend" / "public" / "download",
     ]
     for candidate in candidates:

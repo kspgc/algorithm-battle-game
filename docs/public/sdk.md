@@ -131,14 +131,15 @@ SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
 | 動作 | 參數 | 可用角色 |
 |---|---|---|
 | `move(direction)` | `Direction.Up/Down/Left/Right` | 全部 |
-| `attack(direction)` | 同上 | 全部；`la` 為前方十字 AoE |
+| `attack(direction)` | 同上 | 除 `th` 外全部；`la` 為前方十字 AoE |
 | `push(direction)` | 同上 | 僅 `ta` |
 | `pull(direction)` | 同上 | 僅 `pu` |
 | `explosion(position)` | `Position`（3×3 中心） | 僅 `ma` |
+| `pass`（Python 為 `pass_()`） | 無參數 | 全部 |
 
 - `Direction` 合法值：`up`、`down`、`left`、`right`（相對自己的視角）。
-- `th` 只能 `move`（且每回合會被請求 2 次）。
-- SDK **不提供 `pass`**；若想原地不動，可回傳一個目標不合法的 `move`（例如撞牆方向），裁判會忽略該動作且不判負。
+- `th` 只能 `move` 或 `pass`（且每回合會被請求 2 次）。
+- 原地不動可使用 `Action.pass_()`（Python，因 `pass` 為保留字故結尾加底線）、`Action.pass()`（JavaScript）、`abg::Action::pass()`（C++），不寫入空回合至回放。
 - 建立 `Action` 時會驗證參數與角色限制；`toCommand` / `to_command` 會再檢查角色是否允許該動作。
 
 ## 6. API 對照
@@ -200,7 +201,7 @@ SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
 | 棋盤單位名 | `UnitName.TH` / `TW0` / `TW1` / `LA` / `PU` / `TA` / `MA` | `UnitName.TH` / `TW0` / ... | `UnitName::Th` / `Tw0` / ... |
 | 方向 | `Direction.UP` / `DOWN` / `LEFT` / `RIGHT` | `Direction.UP` / `DOWN` / ... | `Direction::Up` / `Down` / ... |
 | 位置 | `Position(x, y)`（`.moved`、`.is_valid`、`.direction_to`） | `new Position(x, y)`（`.moved`、`.isValid`、`.directionTo`、`.equals`） | `Position{x, y}`（`.moved`、`.isValid`） |
-| 動作 | `Action.move(dir)`、`Action.attack(dir)`、`Action.push(dir)`、`Action.pull(dir)`、`Action.explosion(position)` | `Action.move(dir)`、`Action.attack(dir)`、`Action.push(dir)`、`Action.pull(dir)`、`Action.explosion(position)` | `Action::move(dir)`、`Action::attack(dir)`、`Action::push(dir)`、`Action::pull(dir)`、`Action::explosion(position)` |
+| 動作 | `Action.move(dir)`、`Action.attack(dir)`、`Action.push(dir)`、`Action.pull(dir)`、`Action.explosion(position)`、`Action.pass_()` | `Action.move(dir)`、`Action.attack(dir)`、`Action.push(dir)`、`Action.pull(dir)`、`Action.explosion(position)`、`Action.pass()` | `Action::move(dir)`、`Action::attack(dir)`、`Action::push(dir)`、`Action::pull(dir)`、`Action::explosion(position)`、`Action::pass()` |
 
 方向工具：
 
