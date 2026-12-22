@@ -1,95 +1,88 @@
-以下是一份對應目前後端與前端實作的完整遊戲規則與 Bot 操作說明書：
-
----
-
-# 遊戲規則與操作方式說明書
+# 遊戲規則與 SDK 使用說明書
 
 ## 1. 遊戲概要
-這是一款雙人回合制戰術對戰遊戲，兩名玩家各撰寫一支 Bot 程式，透過標準輸入輸出（`stdin` / `stdout`）與裁判系統溝通。目標是**搶先讓己方任意單位進入對手出生點的三格之一**。
+這是一款雙人回合制戰術對戰遊戲。兩名玩家各撰寫一支 Bot 程式（支援 **Python**、**JavaScript**、**C++**），透過官方內建的 **`abg` SDK** 與裁判互動。目標是**搶先讓己方任意單位進入對手出生點的三格之一**。
+
+每場對戰會進行 **2 局**（第 1 局玩家一先手藍方、第 2 局玩家二先手藍方），依兩局總得分判定勝負。
 
 ---
 
 ## 2. 地圖與座標系統
 - 棋盤大小為 **7 列 × 13 行**：
-  - `X`（行）：`0 ~ 12`（由左至右）
-  - `Y`（列）：`0 ~ 6`（由上至下）
-- **四個角各挖空兩格**，以下 8 個座標為不可進入／不可放置的無效格：
+  - `x`（行）：`0 ~ 12`（由左至右）
+  - `y`（列）：`0 ~ 6`（由上至下）
+- **四個角各挖空兩格**，以下 8 個座標為無效格（不可進入／不可放置）：
   - 左側：`(0, 0)`、`(0, 1)`、`(0, 5)`、`(0, 6)`
   - 右側：`(12, 0)`、`(12, 1)`、`(12, 5)`、`(12, 6)`
-- **出生點與終點**：
-  - 藍方（`b`，先手）：`(0, 2)`、`(0, 3)`、`(0, 4)`
-  - 紅方（`r`，後手）：`(12, 2)`、`(12, 3)`、`(12, 4)`
+- **出生點與終點（以己方視角）**：
+  - 己方出生點：`(0, 2)`、`(0, 3)`、`(0, 4)`
+  - 對手出生點（目標終點）：`(12, 2)`、`(12, 3)`、`(12, 4)`
 
 ```text
-x: 0  1  2  3  4  5  6  7  8  9 10 11 12
-y=0:  .  .  .  .  .  .  .  .  .  .  .  .   (0,0) 與 (12,0) 為空
-y=1:  .  .  .  .  .  .  .  .  .  .  .  .   (0,1) 與 (12,1) 為空
-y=2: B0 .  .  .  .  .  .  .  .  .  .  .  R2
-y=3: B1 .  .  .  .  .  .  .  .  .  .  .  R1
-y=4: B2 .  .  .  .  .  .  .  .  .  .  .  R0
-y=5:  .  .  .  .  .  .  .  .  .  .  .  .   (0,5) 與 (12,5) 為空
-y=6:  .  .  .  .  .  .  .  .  .  .  .  .   (0,6) 與 (12,6) 為空
+x:    0  1  2  3  4  5  6  7  8  9 10 11 12
+y=0:     .  .  .  .  .  .  .  .  .  .  .     (0,0) 與 (12,0) 為空
+y=1:     .  .  .  .  .  .  .  .  .  .  .     (0,1) 與 (12,1) 為空
+y=2: M0  .  .  .  .  .  .  .  .  .  .  . E2
+y=3: M1  .  .  .  .  .  .  .  .  .  .  . E1
+y=4: M2  .  .  .  .  .  .  .  .  .  .  . E0
+y=5:     .  .  .  .  .  .  .  .  .  .  .     (0,5) 與 (12,5) 為空
+y=6:     .  .  .  .  .  .  .  .  .  .  .     (0,6) 與 (12,6) 為空
 ```
 
-### 紅方 180° 翻轉視角
-- 藍方收到的是**原始棋盤**。
-- 紅方收到的棋盤會**順時針旋轉 180°**，換算關係為 `(x, y) ↔ (12 - x, 6 - y)`。
-- 因此紅方在自己的視角中，出生點同樣位於左側 `(0, 2~4)`，順序為 `R0 → R1 → R2`。
-- 紅方回傳的**方向**（`up ↔ down`、`left ↔ right`）與**座標**都會由裁判自動換算回真實棋盤。
+### 紅方自動 180° 翻轉視角
+- 無論本局擔任**藍方（`b`，先手）**或**紅方（`r`，後手）**，裁判皆會把棋盤轉成**己方在左側 `(0, 2~4)`、對手在右側 `(12, 2~4)`** 的視角。
+- 紅方視角下的方向與座標都會由裁判自動換算回真實棋盤，撰寫 Bot 時只需一律以「往 `RIGHT`（`x` 增加）進攻」思考即可。
 
 ---
 
 ## 3. 勝負與結束條件
-| 條件 | 結果 | `result.reason` |
+| 條件 | 結果 | 原因 |
 | --- | --- | --- |
-| 任一方單位進入對手出生點三格之一（每步結束後立即檢查） | 該方獲勝 | `"normal"` |
-| 滿 **100 輪**仍未分勝負 | 平手 | `"turn_limit"` |
-| 任一方初始化或行動逾時（**2 秒**）、程式報錯、回傳格式錯誤或禁用操作 | 該方直接判負，對手獲勝 | 錯誤原因字串 |
+| 任一方單位進入對手出生點三格之一（每步結束後立即檢查） | 該方獲勝 | `normal` |
+| 滿 **100 輪**仍未分勝負 | 平手 | `turn_limit` |
+| 任一方編譯失敗、初始化或行動逾時（**2 秒**）、程式報錯、回傳格式錯誤或禁用操作 | 該方直接判負，對手獲勝 | 錯誤原因字串 |
 
 - **全軍陣亡不會直接判負**：對局會繼續進行，直到對手走進出生點或滿 100 輪。
-- **目標不合法不判負**：例如往牆壁／挖空角／已被佔用的格移動、攻擊空格、或施法座標越界，該操作會**直接不執行**（也不會寫入空回合到 replay）。
+- **目標不合法不判負**：指令與格式皆合法，但目標無效（例如往牆壁／挖空角／已被佔用的格移動、攻擊空格、或施法座標越界），該操作會**直接不執行**。
 
 ---
 
-## 4. 選角與初始化
-對局開始時，裁判會對雙方送出：
-```text
-init
-```
-雙方需各自回傳 **3 個以空格分隔、不可重複的合法角色代碼**（例如 `th tw la`）。
+## 4. 選角與初始站位
+開局時從 **6 種角色中任選 3 個不可重複**的角色代碼：`th`、`tw`、`la`、`pu`、`ta`、`ma`。
 
-可選角色代碼（共 6 選 3）：`th`、`tw`、`la`、`pu`、`ta`、`ma`。
-
-### 初始位置與血量
 - 所有單位初始血量皆為 **`3`**。
-- 藍方第 `i` 個單位（`i = 0, 1, 2`）放在 `(0, i + 2)`。
-- 紅方第 `i` 個單位（`i = 0, 1, 2`）放在 `(12, 4 - i)`。
+- 依選角順序 `i = 0, 1, 2` 放置於己方左側出生點 `(0, 2)`、`(0, 3)`、`(0, 4)`。
 - **特殊規則：`tw` 分裂**
-  - 選取 `tw` 時會自動分裂為 **`tw1`**（主格 `x = 0` 或 `12`）與 **`tw0`**（前格 `x = 1` 或 `11`），因此選 `tw` 的玩家場上會有 **4 個單位**。
+  - 選取 `tw` 時會自動分裂為 **`tw1`**（站於主格 `(0, i + 2)`）與 **`tw0`**（站於前格 `(1, i + 2)`），因此選 `tw` 的玩家場上共有 **4 個單位**。
 
 ---
 
-## 5. 回合流程與固定行動順序
-- 每一輪由**藍方先動、紅方後動**，上限 **100 輪**。
-- 輪到一方時，會跳過未選取或已死亡（HP `<= 0`）的單位，並依以下固定順序呼叫：
+## 5. 回合流程與行動順序
+- 每輪由**藍方先動、紅方後動**，上限 **100 輪**。
+- 輪到一方時，會跳過未選取或已死亡（`hp <= 0`）的單位，依固定順序呼叫 `on_action` / `onAction`：
   ```text
   th → tw0 → tw1 → la → pu → ta → ma
   ```
-- 若某隻 `ma` 正在詠唱 `explosion` 倒數中，該回合**不會呼叫 Bot**，改為自動倒數。
+- **`th` 每回合會分開呼叫 2 次**：第 1 次執行完會重新傳入更新後的 `GameState`，再要求第 2 次操作。
+- **`ma` 詠唱 `explosion` 期間不會呼叫 Bot**（也不能手動取消）：
+  - 第 1 輪：施放 `explosion`（倒數設為 `2`）
+  - 第 2 輪：自動倒數 `2 → 1`
+  - 第 3 輪：自動倒數 `1 → 0` 並引爆 3×3（當回合仍不可重新施法）
+  - 第 4 輪：才能再次施放（極限每 **3 輪**引爆一次）
 
 ---
 
 ## 6. 角色與技能總覽
-**共通原則：所有攻擊、AoE、推人、拉人皆不分敵我**（會誤傷／誤推隊友）。
+**共通原則：所有攻擊、AoE、推人、拉人皆不分敵我**（會誤傷／誤推隊友）。所有角色皆支援 **`pass`**（原地不動，不消耗或產生額外動作）。
 
-| 代碼 | 每回合行動次數 | 可用操作 | 特色說明 |
-| --- | :---: | --- | --- |
-| **`th`** | `2` | 僅 `move`（禁用其他操作） | 每回合連續呼叫 2 次 `move`，兩次移動分成 2 個時間點記錄。 |
-| **`tw0` / `tw1`** | `1` | `move`、`attack` | 選 `tw` 時分裂成兩隻，能力與一般角色相同。 |
-| **`la`** | `1` | `move`、`attack`（覆寫） | `attack` 攻擊**前方四格十字區域**（下方示意圖）。 |
-| **`pu`** | `1` | `move`、`attack`、`pull` | `pull <dir>` 將該方向直線 **2~3 格內第一個單位**拉到自己面前 1 格處（距 2 拉 1 格＝1 tick；距 3 拉 2 格＝2 tick）。 |
-| **`ta`** | `1` | `move`、`attack`、`push` | `push <dir>` 將該方向面前 1 格的單位**往同方向推 2 格**（撞牆或單位就停；推 2 格＝2 tick）。 |
-| **`ma`** | `1` | `move`、`attack`、`explosion` | `explosion <x> <y>` 指定座標延遲 **2 回合**引爆 **3×3 範圍**（扣 1 血）；詠唱期間不能行動，**被移動或死亡會強制中斷**。 |
+| 代碼 | 場上名稱 | 每回合行動次數 | 可用操作 | 特色說明 |
+| --- | --- | :---: | --- | --- |
+| **`th`** | `th` | `2` | `move`、`pass` | 每回合分開呼叫 2 次，不能攻擊或使用技能。 |
+| **`tw`** | `tw0`、`tw1` | 各 `1` | `move`、`attack`、`pass` | 開局分裂成兩隻，能力與一般角色相同。 |
+| **`la`** | `la` | `1` | `move`、`attack`（覆寫）、`pass` | `attack` 改為攻擊**前方四格十字區域**（見下圖），各扣 1 血。 |
+| **`pu`** | `pu` | `1` | `move`、`attack`、`pull`、`pass` | `pull` 將指定方向直線 **2~3 格內第一個單位**拉到自己面前 1 格處。 |
+| **`ta`** | `ta` | `1` | `move`、`attack`、`push`、`pass` | `push` 將指定方向面前 1 格的單位**往同方向推 2 格**（撞牆或單位就停）。 |
+| **`ma`** | `ma` | `1` | `move`、`attack`、`explosion`、`pass` | `explosion` 指定中心座標，延遲 **2 回合**引爆 **3×3 範圍**（扣 1 血）；詠唱期間不能行動，**被移動或死亡會強制中斷**。 |
 
 ### `la` 的前方十字攻擊範圍（以朝上為例）
 ```text
@@ -97,93 +90,180 @@ init
 1 1 1
 0 2 0
 ```
-- `2`：`la` 自身位置
-- `1`：攻擊範圍（共 4 格，不分敵我各扣 1 血）
+- `2`：`la` 自身位置；`1`：攻擊範圍（共 4 格，不分敵我各扣 1 血）。
 
 ---
 
-## 7. Bot 通訊格式
+## 7. 使用 SDK 撰寫 Bot
 
-### 初始化
-裁判送出一行 `init <陣營>`（藍方 `init b`、紅方 `init r`），Bot 回覆一行 3 個不重複角色代碼（以空格分隔）。
+裁判會自動把對應語言的 SDK 放進執行目錄（`/workspace`），**不需要自行處理 `stdin` / `stdout` 或手動解析棋盤字串**，只要匯入 SDK、繼承 `Bot` 並實作兩個方法即可：
+1. **選角方法**：回傳 3 個不重複的角色代碼（`UnitCode`）。
+2. **行動方法**：每次輪到某個己方單位行動時被呼叫，依當前 `GameState` 與 `Unit` 回傳一個 `Action`。
 
-### 裁判 → Bot（行動請求）
-第一行是當前行動的角色名稱，接著是 **7 行 × 13 欄**的棋盤（空格分隔）：
-- 空格：`#`
-- 有單位：`<角色>_<陣營>_<剩餘血量>`（例如 `th_b_3`、`tw1_r_2`）
-
-```text
-ta
-# # # # # # # # # # # # #
-# # # # # # # # # # # # #
-th_b_3 # # # # # # # # # # # th_r_3
-tw1_b_3 tw0_b_3 # # # # # # # # # tw0_r_3 tw1_r_3
-la_b_3 # # # # # # # # # # # ta_r_3
-# # # # # # # # # # # # #
-# # # # # # # # # # # # #
-```
-
-### 法術倒數標記
-若某格位於詠唱中的 `explosion` 的 3×3 範圍內，該格會以 `|` 附加法術標記 `e_<施放方陣營>_<剩餘回合>`（例如 `e_b_2` 表示藍方施放、剩餘 2 回合）。多個標記會依字典序串接。棋盤格格式變為：
-
-```text
-#|e_b_2                    # 空格但被法術覆蓋
-th_b_3|e_r_1|e_b_2        # 單位格同時被兩個法術覆蓋
-```
-
-法術標記會隨棋盤一起提供（紅方視角中位置同樣旋轉），但陣營字母仍為真實陣營 `b`／`r`。
-
-### Bot → 裁判（操作回應）
-格式為單行：`<操作名> [參數...]`（以空格分隔，皆依自己視角填寫）：
-
-| 操作 | 回應格式 | 範例 |
-| --- | --- | --- |
-| 移動 | `move <dir>` | `move right` |
-| 攻擊 | `attack <dir>` | `attack up` |
-| 拉人（`pu`） | `pull <dir>` | `pull right` |
-| 推人（`ta`） | `push <dir>` | `push left` |
-| 爆裂魔法（`ma`） | `explosion <x> <y>` | `explosion 11 3` |
-
-- `<dir>` 合法值：`up`、`down`、`left`、`right`。
-- `<x>`、`<y>` 合法值：整數（`x`：`0~12`、`y`：`0~6`）。
+> **除錯輸出提醒**：`stdout` 由 SDK 保留給裁判通訊使用。在回呼內直接 `print` / `console.log` / `std::cout` 會自動導向 `stderr`（或使用 `log(...)`），裁判會收集最多 **64 KiB** 的 `stderr` 供賽後除錯。
 
 ---
 
-## 8. Replay JSON 格式
+### 7.1 Python SDK（`abg.py`，Python 3.13，含 `numpy`）
 
-```json
-{
-  "init": {
-    "unit": {
-      "b": ["th", "tw", "ma"],
-      "r": ["la", "pu", "ta"]
+#### 最小範例
+```python
+from abg import Action, Bot, Direction, GameState, Position, Unit, UnitCode, UnitName
+
+
+class MyBot(Bot):
+    def choose_units(self) -> list[UnitCode]:
+        return [UnitCode.TH, UnitCode.LA, UnitCode.MA]
+
+    def on_action(self, state: GameState, unit: Unit) -> Action:
+        # 範例：ma 瞄準敵方家門口施放爆裂魔法
+        if unit.name is UnitName.MA:
+            return Action.explosion(Position(11, 3))
+
+        # 範例：若往右攻擊有敵人就先攻擊
+        if unit.name is not UnitName.TH:
+            targets = state.attack_targets(unit, Direction.RIGHT)
+            if any(target.is_enemy for target in targets):
+                return Action.attack(Direction.RIGHT)
+
+        # 範例：使用內建 BFS 尋路往對手出生點前進，無路可走則原地不動
+        path = state.shortest_path_to_goal(unit)
+        if path is not None and path.next_direction is not None:
+            return Action.move(path.next_direction)
+
+        return Action.pass_()
+
+
+if __name__ == "__main__":
+    MyBot().run()
+```
+
+#### Python SDK 常用 API 一覽
+- **列舉與常數**：
+  - `Side`：`BLUE`（`"b"`）、`RED`（`"r"`）
+  - `UnitCode`：`TH`、`TW`、`LA`、`PU`、`TA`、`MA`
+  - `UnitName`：`TH`、`TW0`、`TW1`、`LA`、`PU`、`TA`、`MA`
+  - `Direction`：`UP`、`DOWN`、`LEFT`、`RIGHT`（屬性 `delta_x`、`delta_y`；方法 `opposite()`、`apply(pos)`）
+  - `Position(x, y)`：方法 `moved(dir)`、`is_valid()`、`direction_to(other)`
+  - `SPAWN_POSITIONS`（己方出生點）、`GOAL_POSITIONS`（對手出生點）、`BOARD_COLS`（`13`）、`BOARD_ROWS`（`7`）、`is_valid_position(pos)`
+- **建立動作（`Action`）**：
+  - `Action.move(direction)`
+  - `Action.attack(direction)`
+  - `Action.pull(direction)`（限 `pu`）
+  - `Action.push(direction)`（限 `ta`）
+  - `Action.explosion(position)`（限 `ma`）
+  - `Action.pass_()`（原地不動，所有角色皆允許；因 `pass` 為 Python 保留字，方法名結尾需加底線 `_`）
+- **單位屬性（`Unit`）**：
+  - `unit.name`、`unit.side`、`unit.hp`、`unit.position`、`unit.x`、`unit.y`、`unit.is_mine`、`unit.is_enemy`
+- **盤面查詢與輔助方法（`GameState`）**：
+  - `state.my_side`、`state.width`、`state.height`
+  - `state.units()`、`state.my_units()`、`state.enemy_units()`
+  - `state.unit_at(pos)`、`state.my_unit(name)`、`state.enemy_unit(name)`
+  - `state.explosion_markers_at(pos)`：回傳 `tuple[ExplosionMarker, ...]`，每個標記含 `marker.side` 與 `marker.remaining_turns`
+  - `state.can_move(unit, direction)`：檢查往該方向移動 1 格是否合法且為空格
+  - `state.first_unit_in_direction(origin, direction, min_distance=1, max_distance=1)`：沿直線尋找第一個單位（例如 `pu` 可查 `min_distance=2, max_distance=3`）
+  - `state.attack_targets(unit, direction)`：回傳往該方向攻擊會命中的所有單位（已自動套用 `la` 的四格十字）
+  - `state.explosion_cells(center)` / `state.explosion_targets(center)`：查詢 3×3 爆炸範圍內的合法格或單位
+  - `state.find_path(start, goals)` / `state.shortest_path_to_goal(start)`：BFS 尋路，回傳 `Path`（含 `next_step`、`next_direction`、`destination`、`length`）或 `None`
+- **除錯**：`self.log(...)`
+
+---
+
+### 7.2 JavaScript SDK（`abg.js`，Node.js 22）
+
+#### 最小範例
+```javascript
+const {
+  Action,
+  Bot,
+  Direction,
+  Position,
+  UnitCode,
+  UnitName,
+} = require("./abg");
+
+class MyBot extends Bot {
+  chooseUnits() {
+    return [UnitCode.TH, UnitCode.TA, UnitCode.PU];
+  }
+
+  onAction(state, unit) {
+    if (unit.name === UnitName.PU) {
+      const target = state.firstUnitInDirection(unit, Direction.RIGHT, 2, 3);
+      if (target && target.isEnemy) {
+        return Action.pull(Direction.RIGHT);
+      }
     }
-  },
-  "log": [
-    [
-      { "unit": "th_b", "action": "move", "direct": "right" }
-    ],
-    [
-      { "unit": "tw0_b", "action": "attack", "direct": "right" },
-      { "unit": "ta_r", "action": "hurt", "direct": null }
-    ],
-    [
-      { "unit": "ma_b", "action": "explosion", "direct": null, "pos": { "X": 11, "Y": 3 } }
-    ]
-  ],
-  "result": {
-    "winner": "b",
-    "reason": "normal"
+
+    const path = state.shortestPathToGoal(unit);
+    if (path && path.nextDirection) {
+      return Action.move(path.nextDirection);
+    }
+    return Action.pass();
   }
 }
+
+new MyBot().run();
 ```
-- `log` 是二維陣列：每個外層陣列代表**同一個時間點（tick）同時發生的事件**。
-- 所有 `direct` 與 `pos` 皆為**真實棋盤座標與方向**。
-- 常見事件 `action` 值：
-  - 主動操作：`move`、`attack`、`push`、`pull`、`explosion`
-  - 狀態／結果事件：`hurt`（受傷存活）、`die`（死亡，擊殺時只送 `die`）、`explode`（法術引爆）、`cancel`（法術被移動或死亡打斷）
-- `pos` 目前由 Go 輸出為大寫 `{"X": ..., "Y": ...}`（前端已相容大小寫）。
+
+#### JavaScript SDK 常用 API 一覽
+- 命名為 camelCase，功能與 Python SDK 一致：
+  - `Action.move(dir)`、`Action.attack(dir)`、`Action.pull(dir)`、`Action.push(dir)`、`Action.explosion(new Position(x, y))`、`Action.pass()`
+  - `state.mySide`、`state.units()`、`state.myUnits()`、`state.enemyUnits()`、`state.unitAt(pos)`、`state.myUnit(name)`、`state.enemyUnit(name)`
+  - `state.explosionMarkersAt(pos)`（`marker.side`、`marker.remainingTurns`）
+  - `state.canMove(unit, dir)`、`state.firstUnitInDirection(origin, dir, minDist, maxDist)`、`state.attackTargets(unit, dir)`
+  - `state.explosionCells(center)`、`state.explosionTargets(center)`、`state.findPath(start, goals)`、`state.shortestPathToGoal(start)`
+  - 除錯：`this.log(...)`
 
 ---
 
-如果你需要我把這份說明書直接存成專案裡的 `docs/game_rules.md`（或 README），跟我說一聲就好。
+### 7.3 C++ SDK（`abg.hpp`，`g++ -std=c++20 -O2`）
+
+#### 最小範例
+```cpp
+#include "abg.hpp"
+
+class MyBot : public abg::Bot {
+public:
+    std::vector<abg::UnitCode> chooseUnits() override {
+        return {abg::UnitCode::Th, abg::UnitCode::Tw, abg::UnitCode::La};
+    }
+
+    abg::Action onAction(const abg::GameState& state, const abg::Unit& unit) override {
+        if (unit.name == abg::UnitName::Ma) {
+            return abg::Action::explosion(abg::Position{11, 3});
+        }
+        return abg::Action::move(abg::Direction::Right);
+    }
+};
+
+int main() {
+    MyBot bot;
+    return bot.run();
+}
+```
+
+#### C++ SDK 常用 API 一覽
+- **命名空間**：`abg`
+- **列舉與結構**：
+  - `abg::Side`（`Blue`, `Red`）、`abg::UnitCode`（`Th`, `Tw`, `La`, `Pu`, `Ta`, `Ma`）、`abg::UnitName`（`Th`, `Tw0`, `Tw1`, `La`, `Pu`, `Ta`, `Ma`）、`abg::Direction`（`Up`, `Down`, `Left`, `Right`）
+  - `abg::Position{x, y}`（`isValid()`、`moved(dir)`）
+  - `abg::Unit`（`name`、`side`、`hp`、`position`、`x()`、`y()`、`isMine`、`isEnemy()`）
+  - `abg::ExplosionMarker`（`side`、`remainingTurns`）
+- **建立動作（`abg::Action`）**：
+  - `abg::Action::move(dir)`、`abg::Action::attack(dir)`、`abg::Action::pull(dir)`、`abg::Action::push(dir)`、`abg::Action::explosion(pos)`、`abg::Action::pass()`
+- **盤面查詢（`abg::GameState`）**：
+  - `state.mySide()`、`state.width()`、`state.height()`
+  - `state.units()`、`state.myUnits()`、`state.enemyUnits()`
+  - `state.unitAt(pos)`、`state.myUnit(name)`、`state.enemyUnit(name)`（回傳 `const abg::Unit*`，找不到為 `nullptr`）
+  - `state.explosionMarkersAt(pos)`
+- **除錯**：`log("...")`
+
+---
+
+## 8. 執行環境與資源限制
+| 語言 | 執行環境 | 記憶體上限 | CPU 上限 | 編譯逾時 | 單次操作逾時 | 網路 |
+| --- | --- | :---: | :---: | :---: | :---: | :---: |
+| Python | `python3 main.py`（Python 3.13，預裝 `numpy`） | 128 MB | 1.0 Core | — | 2 秒 | 停用 |
+| JavaScript | `node main.js`（Node.js 22） | 256 MB | 1.0 Core | — | 2 秒 | 停用 |
+| C++ | `g++ -std=c++20 -O2`（GCC 14） | 512 MB | 1.0 Core | 10 秒 | 2 秒 | 停用 |
