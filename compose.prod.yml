@@ -1,0 +1,140 @@
+services:
+  battle-platform-service:
+    build:
+      context: ./backend/battle-platform-service
+      target: production
+    container_name: algorithm-battle-game-python
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+      - path: ./backend/battle-platform-service/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+psycopg://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}
+      REDIS_URL: redis://redis:6379/0
+      APP_ENV: production
+    networks:
+      - algorithm-battle-game-network
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:17-alpine
+    container_name: algorithm-battle-game-database
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    command: >
+      postgres
+      -c max_connections=300
+      -c shared_buffers=512MB
+    networks:
+      - algorithm-battle-game-network
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: algorithm-battle-game-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    networks:
+      - algorithm-battle-game-network
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  match-judge-service:
+    build:
+      context: ./backend/match-judge-service
+      dockerfile: deployments/Dockerfile
+      target: production
+    container_name: algorithm-battle-game-go
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file:
+      - .env
+    environment:
+      REDIS_ADDR: redis:6379
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - algorithm-battle-game-network
+    depends_on:
+      redis:
+        condition: service_healthy
+      sandbox-python-image:
+        condition: service_completed_successfully
+      sandbox-javascript-image:
+        condition: service_completed_successfully
+      sandbox-cpp-image:
+        condition: service_completed_successfully
+
+  sandbox-python-image:
+    build:
+      context: ./backend/match-judge-service/deployments/sandbox
+      dockerfile: Dockerfile
+      target: python
+    image: abg-sandbox-python:latest
+    entrypoint: []
+    command: ["true"]
+    restart: "no"
+
+  sandbox-javascript-image:
+    build:
+      context: ./backend/match-judge-service/deployments/sandbox
+      dockerfile: Dockerfile
+      target: javascript
+    image: abg-sandbox-javascript:latest
+    entrypoint: []
+    command: ["true"]
+    restart: "no"
+
+  sandbox-cpp-image:
+    build:
+      context: ./backend/match-judge-service/deployments/sandbox
+      dockerfile: Dockerfile
+      target: cpp
+    image: abg-sandbox-cpp:latest
+    entrypoint: []
+    command: ["true"]
+    restart: "no"
+
+  frontend:
+    build:
+      context: ./frontend/web-frontend
+      dockerfile: Dockerfile
+      target: production
+    container_name: algorithm-battle-game-frontend
+    ports:
+      - "8081:8081"
+    depends_on:
+      - battle-platform-service
+    restart: unless-stopped
+    networks:
+      - algorithm-battle-game-network
+
+volumes:
+  pgdata:
+  redisdata:
+
+networks:
+  algorithm-battle-game-network:
+    driver: bridge
