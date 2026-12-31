@@ -13,10 +13,11 @@
 | Python | `main.py` | `/workspace/abg.py` | `from abg import ...` |
 | JavaScript | `main.js` | `/workspace/abg.js` | `const { ... } = require("./abg.js")` |
 | C++ | `main.cpp` | `/workspace/abg.hpp` | `#include "abg.hpp"` |
+| Rust | `main.rs` | `/workspace/abg.rs` | `mod abg;` / `use abg::*;` |
 
-三種語言的 API 概念相同（類別繼承 `Bot`、強型別的值物件與動作物件），差異如下：
+四種語言的 API 概念相同（實作 `Bot` trait／類別繼承、強型別的值物件與動作物件），差異如下：
 
-- **Python / JavaScript**：提供棋盤查詢、基本幾何輔助與 BFS 路徑輔助（`find_path` / `shortestPathToGoal`、`attack_targets` 等）。
+- **Python / JavaScript / Rust**：提供棋盤查詢、基本幾何輔助與 BFS 路徑輔助（`find_path` / `shortestPathToGoal`、`attack_targets` 等）。Rust SDK 額外提供 std-only 的 base64 與模型權重解碼輔助（`decode_base64`、`decode_weights_f32`、`decode_weights_f64`）。
 - **C++**：**精簡版**，只提供通訊、棋盤解析、基本查詢與動作驗證；路徑搜尋與進階幾何需自行實作。詳見文末「C++ SDK 差異」。
 
 > 每場對局都在新沙盒中執行，請勿依賴跨局保存的檔案或記憶體狀態。
@@ -95,6 +96,41 @@ int main() {
 
 C++ 由裁判以 `g++ -std=c++20 -O2 -pipe -o main main.cpp` 編譯；編譯失敗或逾時（10 秒）即判負。
 
+### 2.4 Rust
+
+```rust
+mod abg;
+
+use abg::*;
+
+struct MyBot;
+
+impl Bot for MyBot {
+    fn choose_units(&mut self) -> Vec<UnitCode> {
+        vec![UnitCode::Th, UnitCode::Tw, UnitCode::La]
+    }
+
+    fn on_action(&mut self, state: &GameState, unit: &Unit) -> Action {
+        if let Some(path) = state.shortest_path_to_goal(unit.position) {
+            if let Some(direction) = path.next_direction() {
+                return Action::move_(direction);
+            }
+        }
+        Action::attack(Direction::Right)
+    }
+}
+
+fn main() {
+    let mut bot = MyBot;
+    if let Err(error) = bot.run() {
+        eprintln!("bot error: {error}");
+        std::process::exit(1);
+    }
+}
+```
+
+Rust 由裁判以 `rustc --edition=2021 -O -o main main.rs` 編譯，只使用標準庫（沙盒無網路，不能 `cargo fetch`）；編譯失敗或逾時（20 秒）即判負。
+
 ## 3. 通訊與生命週期
 
 SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
@@ -106,7 +142,7 @@ SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
 
 注意事項：
 
-- **stdout 由 SDK 獨占**。請勿用 `print` / `console.log` / `std::cout` 輸出偵錯訊息；SDK 在回呼期間會把這些輸出轉向 stderr，但仍建議使用 `log()`（Python/JS/C++ 的 `Bot` 都有 `log`，C++ 為 `log(std::string)`）。
+- **stdout 由 SDK 獨占**。請勿用 `print` / `console.log` / `std::cout` / `println!` 輸出偵錯訊息；Python/JS/C++ SDK 會把回呼期間的 stdout 轉向 stderr，Rust 請直接使用 `eprintln!` 或 `self.log(...)`。各語言 `Bot` 都有 `log`（Python/JS 支援多參數、C++ 為 `log(std::string)`、Rust 為 `log(&str)`）。
 - stderr 會被裁判保留（每玩家上限 64 KiB），可作為除錯輸出。
 - 初始化與每次行動的逾時都是 **2 秒**。
 - 若回傳不合法動作（例如 `th` 回傳 `attack`），SDK 會直接丟出例外（Python `ValueError`、JS `Error`、C++ `std::invalid_argument`）；在沙盒中例外會讓 Bot 結束並判負。請確保回傳的動作符合角色限制。
@@ -130,7 +166,7 @@ SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
 
 | 動作 | 參數 | 可用角色 |
 |---|---|---|
-| `move(direction)` | `Direction.Up/Down/Left/Right` | 全部 |
+| `move(direction)`（Rust 為 `move_(direction)`） | `Direction.Up/Down/Left/Right` | 全部 |
 | `attack(direction)` | 同上 | 除 `th` 外全部；`la` 為前方十字 AoE |
 | `push(direction)` | 同上 | 僅 `ta` |
 | `pull(direction)` | 同上 | 僅 `pu` |
@@ -139,23 +175,23 @@ SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
 
 - `Direction` 合法值：`up`、`down`、`left`、`right`（相對自己的視角）。
 - `th` 只能 `move` 或 `pass`（且每回合會被請求 2 次）。
-- 原地不動可使用 `Action.pass_()`（Python，因 `pass` 為保留字故結尾加底線）、`Action.pass()`（JavaScript）、`abg::Action::pass()`（C++），不寫入空回合至回放。
+- 原地不動可使用 `Action.pass_()`（Python，因 `pass` 為保留字故結尾加底線）、`Action.pass()`（JavaScript）、`abg::Action::pass()`（C++）、`Action::pass()`（Rust），不寫入空回合至回放。Rust 因 `move` 是關鍵字，移動動作為 `Action::move_(direction)`。
 - 建立 `Action` 時會驗證參數與角色限制；`toCommand` / `to_command` 會再檢查角色是否允許該動作。
 
 ## 6. API 對照
 
 ### 6.1 Bot 生命週期
 
-| 功能 | Python | JavaScript | C++ |
-|---|---|---|---|
-| 選角（回傳 3 個代碼） | `choose_units()` | `chooseUnits()` | `chooseUnits()` |
-| 決策 | `on_action(state, unit)` | `onAction(state, unit)` | `onAction(state, unit)` |
-| 日誌輸出到 stderr | `log(*values)` | `log(...values)` | `log(message)` |
-| 啟動 | `run()` | `await run()`（回傳 Promise） | `run()`（回傳 int） |
+| 功能 | Python | JavaScript | C++ | Rust |
+|---|---|---|---|---|
+| 選角（回傳 3 個代碼） | `choose_units()` | `chooseUnits()` | `chooseUnits()` | `choose_units()` |
+| 決策 | `on_action(state, unit)` | `onAction(state, unit)` | `onAction(state, unit)` | `on_action(state, unit)` |
+| 日誌輸出到 stderr | `log(*values)` | `log(...values)` | `log(message)` | `log(&str)` / `eprintln!` |
+| 啟動 | `run()` | `await run()`（回傳 Promise） | `run()`（回傳 int） | `run()`（回傳 `Result<(), String>`） |
 
-### 6.2 `GameState` 查詢（三語言皆有）
+### 6.2 `GameState` 查詢（四語言皆有）
 
-以下以 Python 名稱表示；JavaScript 改為 camelCase（`myUnits()`、`unitAt()`、`explosionMarkersAt()`），C++ 同名但為 camelCase（`myUnits()`、`unitAt()`、`explosionMarkersAt()`）。
+以下以 Python 名稱表示；JavaScript 改為 camelCase（`myUnits()`、`unitAt()`、`explosionMarkersAt()`），C++ 同名但為 camelCase（`myUnits()`、`unitAt()`、`explosionMarkersAt()`）；Rust 使用 snake_case（`my_units()`、`unit_at()`、`explosion_markers_at()`）並回傳 `&[Unit]` 或 `Option<&Unit>`。
 
 | 查詢 | 說明 |
 |---|---|
@@ -166,19 +202,19 @@ SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
 | `explosion_markers_at(position)` | 該格的法術倒數標記列表 |
 | `is_valid_position(position)` | 是否為合法格（C++ 為 `isValidPosition(Position)`） |
 
-單位物件（`Unit`）欄位：`name`（`UnitName`）、`side`（`Side`）、`hp`、`position`（`Position`）、`is_mine`（JS/C++ 為 `isMine`）、`is_enemy`（JS/C++ 為 `isEnemy` / `isEnemy()`）。Python 另有 `x`、`y` 屬性；JS 為 `x`、`y` getter；C++ 為 `x()`、`y()`。
+單位物件（`Unit`）欄位：`name`（`UnitName`）、`side`（`Side`）、`hp`、`position`（`Position`）、`is_mine`（JS/C++ 為 `isMine`）、`is_enemy`（JS/C++ 為 `isEnemy` / `isEnemy()`；Rust 為 `is_enemy()`）。Python 另有 `x`、`y` 屬性；JS 為 `x`、`y` getter；C++／Rust 為 `x()`、`y()`。
 
-### 6.3 基本幾何與路徑輔助（Python / JavaScript）
+### 6.3 基本幾何與路徑輔助（Python / JavaScript / Rust）
 
-| 功能 | Python | JavaScript |
-|---|---|---|
-| 是否能往某方向移動 | `can_move(unit, direction)` | `canMove(unit, direction)` |
-| 沿方向找第一個單位（pull/push） | `first_unit_in_direction(origin, direction, min_distance=1, max_distance=1)` | `firstUnitInDirection(origin, direction, minDistance=1, maxDistance=1)` |
-| 攻擊會命中的單位（含 `la` 十字） | `attack_targets(unit, direction)` | `attackTargets(unit, direction)` |
-| `explosion` 的 3×3 合法格 | `explosion_cells(center)` | `explosionCells(center)` |
-| `explosion` 會命中的單位 | `explosion_targets(center)` | `explosionTargets(center)` |
-| BFS 最短路徑 | `find_path(start, goals)` | `findPath(start, goals)` |
-| 到對手出生點的最短路徑 | `shortest_path_to_goal(start)` | `shortestPathToGoal(start)` |
+| 功能 | Python | JavaScript | Rust |
+|---|---|---|---|
+| 是否能往某方向移動 | `can_move(unit, direction)` | `canMove(unit, direction)` | `can_move(unit, direction)` |
+| 沿方向找第一個單位（pull/push） | `first_unit_in_direction(origin, direction, min_distance=1, max_distance=1)` | `firstUnitInDirection(origin, direction, minDistance=1, maxDistance=1)` | `first_unit_in_direction(origin_position, direction, min_distance, max_distance)` |
+| 攻擊會命中的單位（含 `la` 十字） | `attack_targets(unit, direction)` | `attackTargets(unit, direction)` | `attack_targets(unit, direction)` |
+| `explosion` 的 3×3 合法格 | `explosion_cells(center)` | `explosionCells(center)` | `explosion_cells(center)` |
+| `explosion` 會命中的單位 | `explosion_targets(center)` | `explosionTargets(center)` | `explosion_targets(center)` |
+| BFS 最短路徑 | `find_path(start, goals)` | `findPath(start, goals)` | `find_path(start_position, goals)` |
+| 到對手出生點的最短路徑 | `shortest_path_to_goal(start)` | `shortestPathToGoal(start)` | `shortest_path_to_goal(start_position)` |
 
 `find_path` / `findPath` 回傳 `Path`（找不到回傳 `None` / `null`）：
 
@@ -194,20 +230,21 @@ SDK 會自動處理裁判協定，你只需要覆寫兩個方法：
 
 ### 6.4 值物件與枚舉
 
-| 型別 | Python | JavaScript | C++ |
-|---|---|---|---|
-| 陣營 | `Side.BLUE` / `Side.RED` | `Side.BLUE` / `Side.RED` | `Side::Blue` / `Side::Red` |
-| 可選角色 | `UnitCode.TH` / `TW` / `LA` / `PU` / `TA` / `MA` | `UnitCode.TH` / `TW` / ... | `UnitCode::Th` / `Tw` / ... |
-| 棋盤單位名 | `UnitName.TH` / `TW0` / `TW1` / `LA` / `PU` / `TA` / `MA` | `UnitName.TH` / `TW0` / ... | `UnitName::Th` / `Tw0` / ... |
-| 方向 | `Direction.UP` / `DOWN` / `LEFT` / `RIGHT` | `Direction.UP` / `DOWN` / ... | `Direction::Up` / `Down` / ... |
-| 位置 | `Position(x, y)`（`.moved`、`.is_valid`、`.direction_to`） | `new Position(x, y)`（`.moved`、`.isValid`、`.directionTo`、`.equals`） | `Position{x, y}`（`.moved`、`.isValid`） |
-| 動作 | `Action.move(dir)`、`Action.attack(dir)`、`Action.push(dir)`、`Action.pull(dir)`、`Action.explosion(position)`、`Action.pass_()` | `Action.move(dir)`、`Action.attack(dir)`、`Action.push(dir)`、`Action.pull(dir)`、`Action.explosion(position)`、`Action.pass()` | `Action::move(dir)`、`Action::attack(dir)`、`Action::push(dir)`、`Action::pull(dir)`、`Action::explosion(position)`、`Action::pass()` |
+| 型別 | Python | JavaScript | C++ | Rust |
+|---|---|---|---|---|
+| 陣營 | `Side.BLUE` / `Side.RED` | `Side.BLUE` / `Side.RED` | `Side::Blue` / `Side::Red` | `Side::Blue` / `Side::Red` |
+| 可選角色 | `UnitCode.TH` / `TW` / `LA` / `PU` / `TA` / `MA` | `UnitCode.TH` / `TW` / ... | `UnitCode::Th` / `Tw` / ... | `UnitCode::Th` / `Tw` / ... |
+| 棋盤單位名 | `UnitName.TH` / `TW0` / `TW1` / `LA` / `PU` / `TA` / `MA` | `UnitName.TH` / `TW0` / ... | `UnitName::Th` / `Tw0` / ... | `UnitName::Th` / `Tw0` / ... |
+| 方向 | `Direction.UP` / `DOWN` / `LEFT` / `RIGHT` | `Direction.UP` / `DOWN` / ... | `Direction::Up` / `Down` / ... | `Direction::Up` / `Down` / ... |
+| 位置 | `Position(x, y)`（`.moved`、`.is_valid`、`.direction_to`） | `new Position(x, y)`（`.moved`、`.isValid`、`.directionTo`、`.equals`） | `Position{x, y}`（`.moved`、`.isValid`） | `Position::new(x, y)`（`.moved`、`.is_valid`、`.direction_to`） |
+| 動作 | `Action.move(dir)`、`Action.attack(dir)`、`Action.push(dir)`、`Action.pull(dir)`、`Action.explosion(position)`、`Action.pass_()` | `Action.move(dir)`、`Action.attack(dir)`、`Action.push(dir)`、`Action.pull(dir)`、`Action.explosion(position)`、`Action.pass()` | `Action::move(dir)`、`Action::attack(dir)`、`Action::push(dir)`、`Action::pull(dir)`、`Action::explosion(position)`、`Action::pass()` | `Action::move_(dir)`、`Action::attack(dir)`、`Action::push(dir)`、`Action::pull(dir)`、`Action::explosion(position)`、`Action::pass()` |
 
 方向工具：
 
 - Python：`Direction.UP.delta_x`、`Direction.UP.delta_y`、`Direction.UP.opposite()`、`Direction.UP.apply(position)`、`Direction.parse(text)`。
 - JavaScript：`Direction.deltaX(dir)`、`Direction.deltaY(dir)`、`Direction.opposite(dir)`、`Direction.apply(dir, position)`、`Direction.parse(text)`。
 - C++：`abg::deltaX(dir)`、`abg::deltaY(dir)`、`abg::opposite(dir)`、`position.moved(dir)`、`abg::parseDirection(text)`。
+- Rust：`dir.delta_x()`、`dir.delta_y()`、`dir.opposite()`、`dir.apply(position)`、`Direction::parse(text)`、`dir.as_str()`。
 
 ### 6.5 C++ SDK 差異（精簡版）
 
@@ -233,10 +270,13 @@ C++ 的 `Unit` 欄位為 public：`name`、`side`、`hp`、`position`、`isMine`
 ## 7. 常見問題
 
 **Q：可以自己在沙盒裡放其他檔案嗎？**
-不行，平台目前只提交單一入口檔（`main.py` / `main.js` / `main.cpp`），SDK 由裁判自動注入。請把 Bot 邏輯寫在入口檔內。
+不行，平台目前只提交單一入口檔（`main.py` / `main.js` / `main.cpp` / `main.rs`），SDK 由裁判自動注入。請把 Bot 邏輯與模型權重寫在入口檔內。
+
+**Q：模型權重可以直接寫進 Bot 檔案嗎？**
+可以，單檔上限 1 MiB（UTF-8 bytes）。建議把權重編碼成 base64 字串常量再內嵌，避免用十進位浮點陣列造成原始碼膨脹；Python 可用 `base64` + `numpy.frombuffer`，Rust SDK 內建 `abg::decode_base64`、`abg::decode_weights_f32`、`abg::decode_weights_f64` 可直接解碼成 `Vec<f32>` / `Vec<f64>`。
 
 **Q：可以依賴網路或安裝套件嗎？**
-不行，沙盒沒有網路。Python 沙盒已預裝 `numpy`，可直接 `import numpy`；其餘僅使用各語言標準函式庫。
+不行，沙盒沒有網路。Python 沙盒已預裝 `numpy`，可直接 `import numpy`；Rust 沙盒使用 `rustc` 編譯且只提供標準庫（不可用 cargo fetch 下載 crate）；其餘僅使用各語言標準函式庫。
 
 **Q：`init` 選角可以每局不同嗎？**
 可以，`chooseUnits` / `choose_units` 每局都會被呼叫一次；但同一局內每個單位都是從 3 個角色開始。

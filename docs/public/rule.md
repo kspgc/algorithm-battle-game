@@ -1,7 +1,7 @@
 # 遊戲規則與 SDK 使用說明書
 
 ## 1. 遊戲概要
-這是一款雙人回合制戰術對戰遊戲。兩名玩家各撰寫一支 Bot 程式（支援 **Python**、**JavaScript**、**C++**），透過官方內建的 **`abg` SDK** 與裁判互動。目標是**搶先讓己方任意單位進入對手出生點的三格之一**。
+這是一款雙人回合制戰術對戰遊戲。兩名玩家各撰寫一支 Bot 程式（支援 **Python**、**JavaScript**、**C++**、**Rust**），透過官方內建的 **`abg` SDK** 與裁判互動。目標是**搶先讓己方任意單位進入對手出生點的三格之一**。
 
 每場對戰會進行 **2 局**（第 1 局玩家一先手藍方、第 2 局玩家二先手藍方），依兩局總得分判定勝負。
 
@@ -261,9 +261,65 @@ int main() {
 
 ---
 
+### 7.4 Rust SDK（`abg.rs`，`rustc --edition=2021 -O`）
+
+#### 最小範例
+```rust
+mod abg;
+
+use abg::*;
+
+struct MyBot;
+
+impl Bot for MyBot {
+    fn choose_units(&mut self) -> Vec<UnitCode> {
+        vec![UnitCode::Th, UnitCode::La, UnitCode::Ma]
+    }
+
+    fn on_action(&mut self, state: &GameState, unit: &Unit) -> Action {
+        if unit.name == UnitName::Ma {
+            return Action::explosion(Position::new(11, 3));
+        }
+        if let Some(path) = state.shortest_path_to_goal(unit.position) {
+            if let Some(direction) = path.next_direction() {
+                return Action::move_(direction);
+            }
+        }
+        Action::pass()
+    }
+}
+
+fn main() {
+    let mut bot = MyBot;
+    if let Err(error) = bot.run() {
+        eprintln!("bot error: {error}");
+        std::process::exit(1);
+    }
+}
+```
+
+#### Rust SDK 常用 API 一覽
+- **列舉**：`Side`（`Blue`, `Red`）、`UnitCode`（`Th`, `Tw`, `La`, `Pu`, `Ta`, `Ma`）、`UnitName`（`Th`, `Tw0`, `Tw1`, `La`, `Pu`, `Ta`, `Ma`）、`Direction`（`Up`, `Down`, `Left`, `Right`）
+- **值物件**：`Position::new(x, y)`（`moved`、`is_valid`、`direction_to`）、`Unit`（`name`、`side`、`hp`、`position`、`is_mine`、`is_enemy()`、`x()`、`y()`）、`ExplosionMarker`（`side`、`remaining_turns`）
+- **建立動作（`Action`）**：`Action::move_(dir)`（因 `move` 為 Rust 關鍵字）、`Action::attack(dir)`、`Action::pull(dir)`、`Action::push(dir)`、`Action::explosion(pos)`、`Action::pass()`
+- **盤面查詢（`GameState`）**：
+  - `state.my_side`、`state.width()`、`state.height()`
+  - `state.units()`、`state.my_units()`、`state.enemy_units()`
+  - `state.unit_at(pos)`、`state.my_unit(name)`、`state.enemy_unit(name)`（回傳 `Option<&Unit>`）
+  - `state.explosion_markers_at(pos)`
+  - `state.can_move(unit, dir)`、`state.first_unit_in_direction(origin, dir, min_dist, max_dist)`、`state.attack_targets(unit, dir)`
+  - `state.explosion_cells(center)`、`state.explosion_targets(center)`、`state.find_path(start, goals)`、`state.shortest_path_to_goal(start)`
+- **模型權重內嵌輔助（std-only）**：`decode_base64`、`decode_weights_f32`、`decode_weights_f64`，可將寫在 `main.rs` 內的 base64 權重直接解碼成 `Vec<f32>` / `Vec<f64>`。
+- **除錯**：`self.log("...")` 或 `eprintln!`（Rust SDK 不重新導向 `println!`，請勿在 Bot 內使用 `println!`）。
+
+> Rust 沙盒沒有網路，不接受 `Cargo.toml` / 外部 crate；請以 `rustc` + 標準庫撰寫，執行檔由裁判編譯後執行。
+
+---
+
 ## 8. 執行環境與資源限制
 | 語言 | 執行環境 | 記憶體上限 | CPU 上限 | 編譯逾時 | 單次操作逾時 | 網路 |
 | --- | --- | :---: | :---: | :---: | :---: | :---: |
 | Python | `python3 main.py`（Python 3.13，預裝 `numpy`） | 128 MB | 1.0 Core | — | 2 秒 | 停用 |
 | JavaScript | `node main.js`（Node.js 22） | 256 MB | 1.0 Core | — | 2 秒 | 停用 |
 | C++ | `g++ -std=c++20 -O2`（GCC 14） | 512 MB | 1.0 Core | 10 秒 | 2 秒 | 停用 |
+| Rust | `rustc --edition=2021 -O`（Rust 1.x） | 512 MB | 1.0 Core | 20 秒 | 2 秒 | 停用 |
