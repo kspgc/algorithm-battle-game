@@ -129,7 +129,7 @@ fn main() {
 }
 ```
 
-Rust 由裁判以 `rustc --edition=2021 -O -o main main.rs` 編譯，只使用標準庫（沙盒無網路，不能 `cargo fetch`）；編譯失敗或逾時（20 秒）即判負。
+Rust 由裁判以 `rustc --edition=2021 -O -C codegen-units=1 -o main main.rs` 編譯，只使用標準庫（沙盒無網路，不能 `cargo fetch`）；編譯失敗或逾時（20 秒）即判負。
 
 ## 3. 通訊與生命週期
 

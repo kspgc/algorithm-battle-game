@@ -261,7 +261,7 @@ int main() {
 
 ---
 
-### 7.4 Rust SDK（`abg.rs`，`rustc --edition=2021 -O`）
+### 7.4 Rust SDK（`abg.rs`，`rustc --edition=2021 -O -C codegen-units=1`）
 
 #### 最小範例
 ```rust
@@ -322,4 +322,4 @@ fn main() {
 | Python | `python3 main.py`（Python 3.13，預裝 `numpy`） | 128 MB | 1.0 Core | — | 2 秒 | 停用 |
 | JavaScript | `node main.js`（Node.js 22） | 256 MB | 1.0 Core | — | 2 秒 | 停用 |
 | C++ | `g++ -std=c++20 -O2`（GCC 14） | 512 MB | 1.0 Core | 10 秒 | 2 秒 | 停用 |
-| Rust | `rustc --edition=2021 -O`（Rust 1.x） | 512 MB | 1.0 Core | 20 秒 | 2 秒 | 停用 |
+| Rust | `rustc --edition=2021 -O -C codegen-units=1`（Rust 1.x） | 1024 MB | 1.0 Core | 20 秒 | 2 秒 | 停用 |
