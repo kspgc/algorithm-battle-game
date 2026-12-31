@@ -1,6 +1,6 @@
-# Bot 開發新手教學（含三語言除錯 Log 指南）
+# Bot 開發新手教學（含多語言除錯 Log 指南）
 
-這份教學帶你從零寫出第一支可上場對戰的 Bot，並重點介紹如何在 **Python、JavaScript、C++** 三種語言中撰寫**安全、好讀、不爆容量**的除錯 Log，讓你能搭配回放快速調校策略。
+這份教學帶你從零寫出第一支可上場對戰的 Bot，並重點介紹如何在 **Python、JavaScript、C++、Rust** 四種語言中撰寫**安全、好讀、不爆容量**的除錯 Log，讓你能搭配回放快速調校策略。
 
 更完整的規則與 API 細節請參考：
 
@@ -27,8 +27,8 @@
 
 ### 網頁平台開發流程
 
-1. **（選用）下載本機開發用 SDK**：在網頁 **DOWNLOAD** 頁面下載對應語言的 `abg.py`、`abg.js` 或 `abg.hpp`，方便在本機編輯器取得型別提示與測試。**上傳 Bot 時不需要附帶 SDK**，裁判執行時會自動放進沙盒的 `/workspace/`。
-2. **建立並貼上 Bot**：到 **MY BOTS** 點選新增，填寫名稱（1–50 字元）、選擇語言（`PYTHON` / `JAVASCRIPT` / `C++`），貼上單一檔案原始碼（上限 **1 MiB**）。
+1. **（選用）下載本機開發用 SDK**：在網頁 **DOWNLOAD** 頁面下載對應語言的 `abg.py`、`abg.js`、`abg.hpp` 或 `abg.rs`，方便在本機編輯器取得型別提示與測試。**上傳 Bot 時不需要附帶 SDK**，裁判執行時會自動放進沙盒的 `/workspace/`。
+2. **建立並貼上 Bot**：到 **MY BOTS** 點選新增，填寫名稱（1–50 字元）、選擇語言（`PYTHON` / `JAVASCRIPT` / `C++` / `RUST`），貼上單一檔案原始碼（上限 **1 MiB**）。
 3. **發起對戰與除錯**：到 **MATCHES** 建立對局（可跟自己或其他玩家對打）。對局結束後：
    - 點 **WATCH REPLAY** 觀看畫面回放。
    - 在對局詳情頁（`MATCH DETAIL`）下方的 **`GAMES`** 區塊，點開 **`PLAYER ONE STDERR`** 或 **`PLAYER TWO STDERR`** 即可看到你印出的除錯 Log。
@@ -42,6 +42,7 @@
 | **Python** | `main.py` | `/workspace/abg.py` | `from abg import ...` | 內建 BFS（`shortest_path_to_goal`、`find_path`）、`can_move`、`attack_targets` 等輔助；沙盒已預裝 `numpy`。 |
 | **JavaScript** | `main.js` | `/workspace/abg.js` | `const { ... } = require("./abg.js")` | 與 Python 相同，提供完整路徑與攻擊輔助（camelCase 命名）；`chooseUnits` 與 `onAction` 必須為**同步函式**。 |
 | **C++** | `main.cpp` | `/workspace/abg.hpp` | `#include "abg.hpp"` | **精簡版 SDK**，只含通訊、棋盤解析、基本查詢與動作驗證；尋路與攻擊範圍需自行實作。裁判以 `g++ -std=c++20 -O2 -pipe -o main main.cpp` 編譯（10 秒逾時）。 |
+| **Rust** | `main.rs` | `/workspace/abg.rs` | `mod abg;` / `use abg::*;` | 完整 SDK（含 BFS、幾何輔助與 base64 模型權重解碼）；只使用標準庫，無 Cargo crate。裁判以 `rustc --edition=2021 -O -o main main.rs` 編譯（20 秒逾時）。 |
 
 > 所有語言寫法架構一致：繼承 `Bot`，實作選角（`choose_units` / `chooseUnits`）與決策（`on_action` / `onAction`），最後呼叫 `run()`。
 
@@ -53,7 +54,7 @@
 
 ### 3.1 務必使用 SDK 的 `log()`，不要直接寫入 `stdout`
 
-Bot 與裁判是透過 `stdin` / `stdout` 交換選角與操作指令的。雖然三語言 SDK 在回呼期間都會暫時把 `stdout` 重新導向到 `stderr`，但只要不小心在回呼外印到 `stdout`，仍可能污染協定直接判負。請一律使用 `Bot` 內建的 `log()`（輸出到 `stderr`）：
+Bot 與裁判是透過 `stdin` / `stdout` 交換選角與操作指令的。Python／JavaScript／C++ SDK 在回呼期間會暫時把 `stdout` 重新導向到 `stderr`，但 Rust SDK 不會重導向 `println!`；只要不小心印到 `stdout`，就可能污染協定直接判負。請一律使用 `Bot` 內建的 `log()` 或語言對應的 stderr 輸出：
 
 | 語言 | 呼叫方式 | 說明 |
 | --- | --- | --- |
@@ -92,21 +93,24 @@ init [v1.0]: th tw la
 6. **`| <決策標籤>`**：用簡短代號記錄走進了哪個分支，例如 `win`（直接進終點）、`esc`（躲爆炸）、`kill`（收頭）、`atk`（攻擊）、`bfs`（尋路推進）、`fallback`（保底動作）。
 7. **`| E:...`**：精簡列出所有敵方單位 `名稱(x,y)血量`（若場上無敵人則印 `none`），讓你不用切換視窗就能看懂當下的敵我站位。
 
-### 3.4 三語言 Log 相關 API 速查表
+### 3.4 多語言 Log 相關 API 速查表
 
 | 需求 | Python | JavaScript | C++ |
 | --- | --- | --- | --- |
 | 取得單位名稱字串 | `unit.name.value` | `unit.name`（本身即字串） | `abg::toString(unit.name)` |
 | 取得爆炸標記倒數 | `m.remaining_turns` | `m.remainingTurns` | `m.remainingTurns` |
 | 取得動作指令字串 | `action.to_command(unit.name)` | `action.toCommand(unit.name)` | `action.toCommand(unit.name)` |
+| 取得動作指令字串（Rust） | — | — | `action.to_command(unit.name)`（回傳 `Result<String, String>`） |
 | 計算 UTF-8 byte 長度 | `len(msg.encode("utf-8")) + 1` | `Buffer.byteLength(msg, "utf8") + 1` | `msg.size() + 1` |
+| 計算 UTF-8 byte 長度（Rust） | — | — | `msg.len() + 1` |
 | 寫入 stderr | `self.log(msg)` | `this.log(msg)` | `log(msg)` |
+| 寫入 stderr（Rust） | — | — | `self.log(msg)` 或 `eprintln!("{msg}")` |
 
 ---
 
-## 4. 三語言完整新手範本（可直接上傳執行）
+## 4. 多語言完整新手範本（可直接上傳執行）
 
-以下三份範例具備相同的新手基礎邏輯：
+以下 Python／JavaScript／C++ 三份範例具備相同的新手基礎邏輯（Rust 可直接參考 `rule.md` §7.4 與 `sdk.md` §2.4）：
 
 1. 鄰格就是對手出生點且為空格 → **直接衝線獲勝**（`win`）
 2. 腳下有即將引爆的 `explosion`（`exp == 1`）→ **優先移向安全格**（`esc`）
@@ -557,15 +561,24 @@ g++ -std=c++20 -O2 -pipe -o main main.cpp
 
 ## 5. 本機快速測試與新手常見踩坑
 
-### Python 本機對戰
+### 本機對戰（Python / Rust / C++）
 
-把你的 Python Bot 存檔後，可以直接用專案附帶的 `localmatch.py` 測試（支援同一支 Bot 自我對戰）：
+把 Bot 存檔後，可以直接用對應語言的 LocalMatch runner 測試（都支援同一支 Bot 自我對戰）：
 
 ```bash
+# Python
 python docs/public/localmatch.py ./my_bot.py ./my_bot.py
+
+# Rust（先編譯 runner）
+rustc --edition=2021 -O docs/public/localmatch.rs -o localmatch_rs
+./localmatch_rs ./my_bot.rs ./my_bot.rs
+
+# C++（先編譯 runner）
+g++ -std=c++20 -O2 docs/public/localmatch.cpp -o localmatch_cpp
+./localmatch_cpp ./my_bot.cpp ./my_bot.cpp
 ```
 
-對局結束後會產生 `docs/public/reports/report_<時間戳記>_*.json`，打開其中的 `games[0].player_one_stderr` 與 `games[0].player_two_stderr`，就能直接檢視你寫的 `safeLog` 輸出。詳細參數見 [`localmatch.md`](./localmatch.md)。
+對局結束後會產生 `reports/report_<時間戳記>_*.json`（與 runner 同目錄），打開其中的 `games[0].player_one_stderr` 與 `games[0].player_two_stderr`，就能直接檢視你寫的除錯輸出。詳細參數見 [`localmatch.md`](./localmatch.md)。
 
 ### 新手最容易直接判負的 5 個坑
 
